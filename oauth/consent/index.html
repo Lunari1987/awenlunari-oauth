@@ -110,6 +110,13 @@
         <input id="password" name="password" type="password" autocomplete="current-password" required>
         <button id="loginButton" class="primary" type="submit">Přihlásit se</button>
       </form>
+      <div class="notice" style="margin-top:14px">
+        <p class="muted small">Nemáš heslo nebo přihlášení heslem nefunguje? Pošli si jednorázový ověřovací kód a opiš ho sem. Tím se vyhneme problémům, kdy e-mailový robot předčasně otevře přihlašovací odkaz.</p>
+        <button id="sendCodeButton" class="secondary" type="button">Poslat ověřovací kód e-mailem</button>
+        <label for="otpCode">Ověřovací kód z e-mailu</label>
+        <input id="otpCode" name="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{6,8}" placeholder="Zadej kód z e-mailu">
+        <button id="verifyCodeButton" class="primary" type="button">Ověřit kód a pokračovat</button>
+      </div>
     </section>
 
     <section id="consentPanel" class="details hidden" aria-labelledby="consentTitle">
@@ -163,6 +170,8 @@
       $('loginButton').disabled = value;
       $('approveButton').disabled = value;
       $('denyButton').disabled = value;
+      $('sendCodeButton').disabled = value;
+      $('verifyCodeButton').disabled = value;
     }
 
     function showLogin() {
@@ -240,6 +249,56 @@
         setBusy(false);
         return;
       }
+      await loadAuthorizationDetails();
+      setBusy(false);
+    });
+
+    // Passwordless OTP: the user enters the numeric code manually, so mail-security
+    // scanners cannot consume the one-time token by pre-opening a magic-link URL.
+    $('sendCodeButton').addEventListener('click', async () => {
+      if (busy) return;
+      const email = $('email').value.trim();
+      if (!email) {
+        setStatus('Nejdříve zadej svou e-mailovou adresu.', true);
+        $('email').focus();
+        return;
+      }
+      setBusy(true);
+      setStatus('Odesílám ověřovací kód…');
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: false }
+      });
+      setBusy(false);
+      if (error) {
+        setStatus('Kód se nepodařilo odeslat: ' + error.message, true);
+        return;
+      }
+      setStatus('Kód byl odeslán. Opiš ho z e-mailu do pole a potvrď.');
+      $('otpCode').focus();
+    });
+
+    $('verifyCodeButton').addEventListener('click', async () => {
+      if (busy) return;
+      const email = $('email').value.trim();
+      const token = $('otpCode').value.trim();
+      if (!email || !token) {
+        setStatus('Zadej e-mail a ověřovací kód z doručené zprávy.', true);
+        return;
+      }
+      setBusy(true);
+      setStatus('Ověřuji kód…');
+      const { error } = await supabase.auth.verifyOtp({
+        email,
+        token,
+        type: 'email'
+      });
+      if (error) {
+        setStatus('Ověření kódu se nezdařilo: ' + error.message, true);
+        setBusy(false);
+        return;
+      }
+      $('otpCode').value = '';
       await loadAuthorizationDetails();
       setBusy(false);
     });
